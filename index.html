@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ver en tu salón</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121519);--ink:light-dark(#17191d,#eceef1);--mute:light-dark(#5c636c,#9ba3ac);--line:light-dark(#d9dcdf,#2d333a);--paper:light-dark(#f2f3f1,#1a1e23);--acc:#ff5a36}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{padding:14px 16px 8px}
+h1{font-size:30px;line-height:1.05;margin:0;font-stretch:78%}
+#name{margin:4px 0 0;color:var(--mute)}
+model-viewer{flex:1;min-height:52vh;width:100%;background:var(--paper);--poster-color:transparent}
+#arb{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--acc);color:#fff;border:0;border-radius:24px;min-height:48px;padding:0 22px;font:600 17px Archivo,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);white-space:nowrap}
+section{padding:12px 16px 20px;display:grid;gap:8px;max-width:640px}
+ol{margin:0;padding-left:20px;display:grid;gap:4px}
+.msg{margin:0;padding:10px 12px;border-radius:8px;background:#fff3d6;color:#5a3d00;font-size:15px}
+.msg:empty{display:none}
+small{color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+<h1>Ver en tu salón</h1>
+<p id="name">Cargando el diseño…</p>
+</header>
+<model-viewer id="mv" camera-controls ar ar-modes="webxr quick-look" ar-scale="fixed" ar-placement="floor" shadow-intensity="1" camera-orbit="20deg 60deg auto" alt="Muebles del diseño en 3D">
+<button slot="ar-button" id="arb">Ver con la cámara</button>
+</model-viewer>
+<section>
+<p class="msg" id="msg"></p>
+<ol>
+<li>Pulsa «Ver con la cámara» y apunta al suelo, moviendo el móvil despacio hasta que lo detecte.</li>
+<li>Los muebles aparecen a tamaño real. Arrástralos con un dedo y gíralos con dos.</li>
+<li>Haz coincidir el rectángulo naranja con lo que marcaste en la foto (la alfombra, las baldosas…) para que todo quede en su sitio.</li>
+</ol>
+<small>Funciona en Android con Chrome (con ARCore) y en iPhone o iPad con Safari.</small>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/GLTFExporter.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),mv=$('mv');
+const say=t=>{$('msg').textContent=t};
+const FURN='cama sofa sillon mesa silla escritorio armario estanteria mueble_tv tv mesilla comoda encimera nevera lavabo inodoro ducha banera alfombra planta lampara cuadro otro'.split(' ');
+const STY={
+nordico:{wood:'#c9a57a',fab:'#c7ccd1',acc:'#6f93b3',dark:'#3b3f45'},
+moderno:{wood:'#5a4636',fab:'#3c4350',acc:'#ff5a36',dark:'#202328'},
+clasico:{wood:'#6b4024',fab:'#b4935f',acc:'#7c2d2d',dark:'#3a2a1f'},
+industrial:{wood:'#3d2b20',fab:'#58534d',acc:'#c4541f',dark:'#1f1f1f'}};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d)=>Number.isFinite(+v)?+v:d,hex=v=>/^#[0-9a-f]{6}$/i.test(v||'')?v:null;
+
+async function decode(s){
+  const b64=s.slice(1).replace(/-/g,'+').replace(/_/g,'/');
+  const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  if(s[0]==='z'){const st=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return JSON.parse(await new Response(st).text())}
+  return JSON.parse(new TextDecoder().decode(bin));
+}
+const MC={};
+const mat=(c,o)=>{const k=c+JSON.stringify(o||{});return MC[k]||(MC[k]=new THREE.MeshStandardMaterial({color:c,roughness:.85,...o}))};
+function box(g,x,z,w,d,y,h,c,o){if(w<=0||d<=0||h<=0)return;const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c,o));m.position.set(x+w/2,y+h/2,z+d/2);g.add(m);return m}
+function cyl(g,x,z,r,y,h,c,o,r1){const m=new THREE.Mesh(new THREE.CylinderGeometry(r1??r,r,h,20),mat(c,o));m.position.set(x,y+h/2,z);g.add(m)}
+function ball(g,x,z,r,y,c){const m=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),mat(c));m.position.set(x,y,z);g.add(m)}
+function flat(g,x,z,w,d,c,y=.006){box(g,x,z,w,d,0,y,c)}
+const nearBack=(r,it)=>{const d={y0:it.y,y1:r.h-(it.y+it.d),x0:it.x,x1:r.w-(it.x+it.w)};return Object.keys(d).sort((a,b)=>d[a]-d[b])[0]};
+function piece(g,r,it,s,alto){
+  const X=0,Z=0,w=it.w,d=it.d,h=it.h,c=it.color,back=it.back||nearBack(r,it);
+  const backBox=(th,y0,hh,col)=>{if(back==='y0')box(g,X,Z,w,th,y0,hh,col);else if(back==='y1')box(g,X,Z+d-th,w,th,y0,hh,col);else if(back==='x0')box(g,X,Z,th,d,y0,hh,col);else box(g,X+w-th,Z,th,d,y0,hh,col)};
+  switch(it.tipo){
+    case 'cama':{const bh=Math.min(.35,h*.6);box(g,X,Z,w,d,0,bh,c||s.wood);box(g,X+.04,Z+.04,w-.08,d-.08,bh,Math.max(.12,h-bh),'#f4f2ee');backBox(.08,0,Math.max(h+.4,.9),c||s.wood);
+      const pw=w>d?.4:Math.min(w-.2,1.3),pd=w>d?Math.min(d-.2,1.3):.4;
+      const px=back==='x0'?.15:back==='x1'?w-.15-pw:(w-pw)/2,pz=back==='y0'?.15:back==='y1'?d-.15-pd:(d-pd)/2;box(g,px,pz,pw,pd,h,.1,'#ffffff');break}
+    case 'sofa':case 'sillon':{const sh=Math.min(.45,h*.55);box(g,X,Z,w,d,0,sh,c||s.fab);backBox(Math.min(.22,Math.min(w,d)*.3),sh,Math.max(.25,h-sh),c||s.fab);break}
+    case 'mesa':case 'escritorio':{const lg=.05,col=c||s.wood;box(g,X,Z,w,d,h-.04,.04,col);[[0,0],[w-lg,0],[0,d-lg],[w-lg,d-lg]].forEach(([a,b])=>box(g,X+a,Z+b,lg,lg,0,h-.04,col));break}
+    case 'silla':{const col=c||s.dark,sh=Math.min(.46,h);box(g,X,Z,w,d,sh-.05,.05,col);[[0,0],[w-.04,0],[0,d-.04],[w-.04,d-.04]].forEach(([a,b])=>box(g,X+a,Z+b,.04,.04,0,sh-.05,col));if(h>sh+.1)backBox(.04,sh,h-sh,col);break}
+    case 'tv':box(g,X,Z,w,d,h>1.3?0:.55,Math.min(h,alto-.6),c||'#111');break;
+    case 'mueble_tv':box(g,X,Z,w,d,0,h,c||s.dark);break;
+    case 'cuadro':box(g,X,Z,w,d,1.3,Math.min(h,alto-1.4),c||s.acc);break;
+    case 'alfombra':flat(g,X,Z,w,d,c||s.acc);break;
+    case 'planta':{const rr=Math.min(w,d)/2;cyl(g,X+w/2,Z+d/2,rr*.6,0,Math.min(.4,h*.35),'#b86b45',null,rr*.75);ball(g,X+w/2,Z+d/2,rr,Math.max(h-rr,.4),'#4f8a3c');break}
+    case 'lampara':{cyl(g,X+w/2,Z+d/2,.015,0,Math.max(.1,h-.3),s.dark);cyl(g,X+w/2,Z+d/2,Math.min(.22,w/2),h-.3,.3,c||'#f6efe1',{emissive:'#5a4a2a'},Math.min(.14,w/3));break}
+    case 'ducha':box(g,X,Z,w,d,0,.06,'#f4f6f7');backBox(.02,0,Math.min(2,alto),'#cfe6f2',{transparent:true,opacity:.4});break;
+    case 'banera':box(g,X,Z,w,d,0,Math.min(h,.6),c||'#f7f7f7');break;
+    case 'lavabo':box(g,X,Z,w,d,0,Math.min(h,.85),c||'#f7f7f7');break;
+    case 'inodoro':box(g,X,Z,w,d,0,Math.min(h,.42),'#f7f7f7');backBox(Math.min(.2,d*.35),.42,.35,'#f7f7f7');break;
+    case 'nevera':box(g,X,Z,w,d,0,h,c||'#d9dcdf',{roughness:.4});break;
+    case 'encimera':box(g,X,Z,w,d,0,Math.max(.1,h-.04),c||s.dark);box(g,X,Z,w,d,Math.max(.1,h-.04),.04,'#e8e6e1');break;
+    default:box(g,X,Z,w,d,0,h,c||s.wood);
+  }
+}
+function build(D){
+  const W=clamp(num(D.W,2),.2,40),L=clamp(num(D.D,2),.2,40),alto=clamp(num(D.a,2.6),1.8,6),s=STY[D.s]||STY.nordico;
+  const root=new THREE.Group(),g=new THREE.Group();root.add(g);g.position.set(-W/2,0,-L/2);
+  const r={w:W,h:L};
+  (Array.isArray(D.i)?D.i:[]).slice(0,80).forEach(a=>{
+    const it={tipo:FURN.includes(a[0])?a[0]:'otro',x:num(a[1],0),y:num(a[2],0),w:clamp(num(a[3],.5),.02,20),d:clamp(num(a[4],.5),.02,20),h:clamp(num(a[5],.5),.005,6),color:hex(a[6]),back:['x0','x1','y0','y1'].includes(a[7])?a[7]:null};
+    const sub=new THREE.Group();sub.position.set(it.x,0,it.y);piece(sub,r,it,s,alto);g.add(sub);
+  });
+  const t=.03,o='#ff5a36',y=.004;box(g,0,0,W,t,0,y,o);box(g,0,L-t,W,t,0,y,o);box(g,0,0,t,L,0,y,o);box(g,W-t,0,t,L,0,y,o);
+  return root;
+}
+(async()=>{
+  const m=location.hash.match(/[#&]d=([^&]+)/);
+  if(!m){$('name').textContent='Sin diseño';say('Abre este visor desde el botón «Ver con la cámara» de la app de diseño, o escaneando su código QR.');$('arb').hidden=true;return}
+  if(!window.THREE||!THREE.GLTFExporter){say('No se pudieron cargar las librerías. Revisa la conexión y recarga.');return}
+  let D;try{D=await decode(m[1])}catch(e){say('El enlace del diseño está incompleto o dañado. Vuelve a generarlo.');return}
+  $('name').textContent=(String(D.n||'Tu diseño').slice(0,60))+' · '+((D.i||[]).length)+' muebles';
+  const root=build(D),sc=new THREE.Scene();sc.add(root);
+  new THREE.GLTFExporter().parse(sc,res=>{
+    mv.src=URL.createObjectURL(new Blob([res],{type:'model/gltf-binary'}));
+  },e=>say('No se pudo preparar el modelo 3D.'),{binary:true});
+  mv.addEventListener('load',()=>{if(!mv.canActivateAR)say('Este navegador no puede abrir la cámara en realidad aumentada. Prueba en Android con Chrome o en iPhone con Safari. Mientras, puedes girar el modelo aquí.')});
+  mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')say('No se pudo iniciar la realidad aumentada. Comprueba que el navegador tiene permiso para usar la cámara.')});
+})();
+}
+</script>
+</body>
+</html>
