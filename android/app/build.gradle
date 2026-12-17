@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+def twa = [
+  host: 'gauxor.github.io',
+  start: '/visor-camara/',
+  name: 'Ver en tu salón',
+  launcherName: 'Tu salón',
+  themeColor: '#FF5A36',
+  navColor: '#121519',
+  bgColor: '#121519',
+]
+android {
+  namespace 'io.github.gauxor.tusalon'
+  compileSdk 36
+  defaultConfig {
+    applicationId 'io.github.gauxor.tusalon'
+    minSdk 24
+    targetSdk 36
+    versionCode 1
+    versionName '1.0'
+    manifestPlaceholders = [hostName: twa.host, defaultUrl: "https://${twa.host}${twa.start}", launcherName: twa.launcherName]
+    resValue 'string', 'appName', twa.name
+    resValue 'string', 'launcherName', twa.launcherName
+    resValue 'string', 'assetStatements', """[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "web", "site": "https://${twa.host}"}}]"""
+    resValue 'color', 'colorPrimary', twa.themeColor
+    resValue 'color', 'navigationColor', twa.navColor
+    resValue 'color', 'backgroundColor', twa.bgColor
+  }
+  signingConfigs {
+    release {
+      storeFile file('../tu-salon.keystore')
+      storePassword System.getenv('KS_PASS')
+      keyAlias 'tusalon'
+      keyPassword System.getenv('KS_PASS')
+    }
+  }
+  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0' }
