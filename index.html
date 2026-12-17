@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ver en tu salón</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ff5a36">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
 <style>
@@ -279,7 +283,7 @@ $('xrBtn').addEventListener('click',()=>{if(DESIGN)startXR()});
   (async()=>{let x='no disponible';try{if(navigator.xr)x=await navigator.xr.isSessionSupported('immersive-ar')?'sí':'no'}catch(e){x='error'}
     const ua=navigator.userAgent,br=/SamsungBrowser/.test(ua)?'Samsung Internet':/FBAN|FBAV|Instagram|WhatsApp|wv\)/.test(ua)?'navegador interno de una app':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'otro';
     if(x==='sí'){$('xrBtn').hidden=false;$('xrNote').hidden=false}
-    $('diag').textContent=`Versión 5 · Navegador: ${br} · Realidad aumentada (WebXR): ${x}`})();
+    $('diag').textContent=`Versión 6 · Navegador: ${br} · Realidad aumentada (WebXR): ${x}`})();
   const m=location.hash.match(/[#&]d=([^&]+)/);
   if(!window.THREE||!THREE.GLTFExporter){say('No se pudieron cargar las librerías. Revisa la conexión y recarga.');return}
   let D,demo=!m;
@@ -296,6 +300,8 @@ $('xrBtn').addEventListener('click',()=>{if(DESIGN)startXR()});
   mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')say('No se pudo iniciar la realidad aumentada. Comprueba que el navegador tiene permiso para usar la cámara.')});
 })();
 }
+
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 </body>
 </html>
