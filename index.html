@@ -39,6 +39,7 @@ small{color:var(--mute)}
 <li>Haz coincidir el rectángulo naranja con lo que marcaste en la foto (la alfombra, las baldosas…) para que todo quede en su sitio.</li>
 </ol>
 <small>Funciona en Android con Chrome (con ARCore) y en iPhone o iPad con Safari.</small>
+<small id="diag">Versión 3</small>
 </section>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/GLTFExporter.js"></script>
@@ -105,6 +106,9 @@ function build(D){
   return root;
 }
 (async()=>{
+  (async()=>{let x='no disponible';try{if(navigator.xr)x=await navigator.xr.isSessionSupported('immersive-ar')?'sí':'no'}catch(e){x='error'}
+    const ua=navigator.userAgent,br=/SamsungBrowser/.test(ua)?'Samsung Internet':/FBAN|FBAV|Instagram|WhatsApp|wv\)/.test(ua)?'navegador interno de una app':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'otro';
+    $('diag').textContent=`Versión 3 · Navegador: ${br} · Realidad aumentada (WebXR): ${x}`})();
   const m=location.hash.match(/[#&]d=([^&]+)/);
   if(!window.THREE||!THREE.GLTFExporter){say('No se pudieron cargar las librerías. Revisa la conexión y recarga.');return}
   let D,demo=!m;
