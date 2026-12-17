@@ -45,8 +45,8 @@ small{color:var(--mute)}
 </model-viewer>
 <section>
 <p class="msg" id="msg"></p>
-<button id="xrBtn" hidden>Colocar muebles uno a uno</button>
-<p id="xrNote" hidden><small>Con la cámara abierta eliges cada mueble y lo pones donde quieras: útil si tu salón no tiene la misma forma que el diseño.</small></p>
+<button id="xrBtn" hidden>Marcar mi salón y colocar los muebles</button>
+<p id="xrNote" hidden><small>Primero marcas las esquinas de tu salón en el suelo con la cámara; la app coloca los muebles dentro de esa forma y luego puedes moverlos uno a uno.</small></p>
 <ol>
 <li>Pulsa «Ver con la cámara» y apunta al suelo, moviendo el móvil despacio hasta que lo detecte.</li>
 <li>Los muebles aparecen a tamaño real. Arrástralos con un dedo y gíralos con dos.</li>
@@ -58,8 +58,11 @@ small{color:var(--mute)}
 <div id="xro" hidden>
 <div class="top"><p id="xHint">Mueve el móvil despacio apuntando al suelo…</p><button id="xExit">Salir</button></div>
 <div class="bot">
+<div class="ctl" id="xWall"><button id="xUndo">Deshacer punto</button><button id="xClose" class="on">Cerrar el salón</button><button id="xSkip">Saltar este paso</button></div>
+<div id="xPlace" hidden>
 <div id="xChips"></div>
-<div class="ctl"><button id="xL" aria-label="Girar a la izquierda">Girar ←</button><button id="xR" aria-label="Girar a la derecha">Girar →</button><button id="xDel">Quitar</button></div>
+<div class="ctl" style="margin-top:8px"><button id="xL" aria-label="Girar a la izquierda">Girar ←</button><button id="xR" aria-label="Girar a la derecha">Girar →</button><button id="xDel">Quitar</button><button id="xRe">Volver a marcar</button></div>
+</div>
 </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -133,20 +136,47 @@ function build(D){
   return root;
 }
 
-/* ---------- colocar muebles uno a uno (WebXR, Android) ---------- */
+/* ---------- marcar el salón y colocar muebles (WebXR, Android) ---------- */
 let DESIGN=null;
 const xro=$('xro');
 xro.addEventListener('beforexrselect',e=>{if(e.target!==xro)e.preventDefault()});
+const fm=v=>v.toLocaleString('es-ES',{maximumFractionDigits:2});
 function pieces(D){
   const P=parse(D),r={w:P.W,h:P.L},out=[];
-  P.items.forEach((it,i)=>{
+  P.items.forEach(it=>{
     const pv=new THREE.Group(),g=new THREE.Group();g.position.set(-it.w/2,0,-it.d/2);piece(g,r,it,P.s,P.alto);pv.add(g);
-    const x={name:NAMES[it.tipo]||'Mueble',obj:pv,lx:it.x+it.w/2-P.W/2,lz:it.y+it.d/2-P.L/2,placed:false};pv.userData.xi=x;out.push(x);
+    const x={name:NAMES[it.tipo]||'Mueble',obj:pv,it,lx:it.x+it.w/2-P.W/2,lz:it.y+it.d/2-P.L/2,placed:false,out:false};pv.userData.xi=x;out.push(x);
   });
-  const ref=new THREE.Group(),g=new THREE.Group(),t=.03,o='#ff5a36',y=.004;g.position.set(-P.W/2,0,-P.L/2);
-  box(g,0,0,P.W,t,0,y,o);box(g,0,P.L-t,P.W,t,0,y,o);box(g,0,0,t,P.L,0,y,o);box(g,P.W-t,0,t,P.L,0,y,o);ref.add(g);
-  const rx={name:'Rectángulo de referencia',obj:ref,lx:0,lz:0,placed:false};ref.userData.xi=rx;out.push(rx);
-  return out;
+  return {P,XI:out};
+}
+function tag(text){
+  const c=document.createElement('canvas');c.width=256;c.height=72;const k=c.getContext('2d');
+  k.fillStyle='rgba(0,0,0,.7)';k.beginPath();k.roundRect?k.roundRect(8,8,240,56,28):k.rect(8,8,240,56);k.fill();
+  k.fillStyle='#fff';k.font='600 34px Archivo, sans-serif';k.textAlign='center';k.textBaseline='middle';k.fillText(text,128,37);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));s.scale.set(.36,.1,1);s.renderOrder=5;return s;
+}
+function inPoly(p,P){let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if(((a.z>p.z)!==(b.z>p.z))&&(p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z)+a.x))c=!c}return c}
+/* reparte los muebles del diseño dentro del perímetro marcado */
+function fitInside(poly,P,XI){
+  const n=poly.length,cen=poly.reduce((s,p)=>s.add(p.clone()),new THREE.Vector3()).divideScalar(n);
+  let bi=0,bl=0;for(let i=0;i<n;i++){const l=poly[i].distanceTo(poly[(i+1)%n]);if(l>bl){bl=l;bi=i}}
+  let A=poly[bi],B=poly[(bi+1)%n],u=B.clone().sub(A).setY(0).normalize(),nv=new THREE.Vector3(-u.z,0,u.x);
+  if(nv.dot(cen.clone().sub(A))<0){[A,B]=[B,A];u.negate();nv.set(-u.z,0,u.x)}
+  const loc=p=>{const d=p.clone().sub(A);return [d.dot(u),d.dot(nv)]},W=p=>(a,b)=>A.clone().addScaledVector(u,a).addScaledVector(nv,b).setY(A.y);
+  const L=poly.map(loc);let u0=Math.min(...L.map(q=>q[0])),u1=Math.max(...L.map(q=>q[0])),v0=Math.max(0,Math.min(...L.map(q=>q[1]))),v1=Math.max(...L.map(q=>q[1]));
+  const at=W();const inside=(a,b)=>inPoly(at(a,b),poly);
+  for(let k=0;k<60;k++){const du=(u1-u0)*.02,dv=(v1-v0)*.02,c=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(q=>inside(...q));if(c.every(Boolean))break;
+    if(!c[0]){u0+=du;v0+=dv}if(!c[1]){u1-=du;v0+=dv}if(!c[2]){u1-=du;v1-=dv}if(!c[3]){u0+=du;v1-=dv}}
+  const m=.03;u0+=m;u1-=m;v0+=m;v1-=m;const rw=u1-u0,rl=v1-v0;
+  const yaw=Math.atan2(-u.z,u.x);
+  const map=(c,sz,D,R)=>D-sz>1e-6&&R>sz?sz/2+(c-sz/2)*(R-sz)/(D-sz):R/2;
+  let ok=0;
+  XI.forEach(x=>{
+    const it=x.it,cu=u0+map(it.x+it.w/2,it.w,P.W,rw),cv=v0+map(it.y+it.d/2,it.d,P.L,rl);
+    const fits=it.w<=rw+.01&&it.d<=rl+.01&&[[-1,-1],[1,-1],[1,1],[-1,1]].every(([a,b])=>inside(cu+a*it.w/2*.98,cv+b*it.d/2*.98));
+    x.out=!fits;if(fits){x.pos=at(cu,cv);x.yaw=yaw;ok++}
+  });
+  return {ok,rw,rl};
 }
 async function startXR(){
   const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(devicePixelRatio);R.setSize(innerWidth,innerHeight);R.xr.enabled=true;
@@ -154,39 +184,93 @@ async function startXR(){
   const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.01,40);
   sc.add(new THREE.HemisphereLight(0xffffff,0x8a867c,1));const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(1,3,2);sc.add(sun);
   const ret=new THREE.Mesh(new THREE.RingGeometry(.1,.13,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#ffffff'}));ret.matrixAutoUpdate=false;ret.visible=false;sc.add(ret);
-  const XI=pieces(DESIGN),ALL={name:'Todo junto'};let cur=ALL,box3=null;
+  const {P,XI}=pieces(DESIGN),ALL={name:'Todo junto'};let cur=ALL,box3=null,phase='walls',pts=[],closed=false;
+  const wallG=new THREE.Group();sc.add(wallG);
+  const prev=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:'#ff5a36'}));prev.visible=false;sc.add(prev);
+  let prevTag=null,prevLen=-1;
   let session;
   try{session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:xro}})}
   catch(e){R.dispose();R.domElement.remove();say('No se pudo abrir la cámara. Comprueba que Chrome tiene permiso para usarla y que tienes instalado «Servicios de Google Play para RA».');return}
   R.xr.setReferenceSpaceType('local');await R.xr.setSession(session);xro.hidden=false;
   const hts=await session.requestHitTestSource({space:await session.requestReferenceSpace('viewer')});
-  const chips=()=>{$('xChips').innerHTML='';[ALL,...XI].forEach(x=>{const b=document.createElement('button');b.textContent=x.name+(x.placed?' ✓':'');if(x===cur)b.className='on';else if(x!==ALL&&!x.placed)b.className='put';b.onclick=()=>{cur=x;mark()};$('xChips').appendChild(b)});
-    const ok=cur!==ALL&&cur.placed;$('xL').disabled=$('xR').disabled=$('xDel').disabled=!ok};
+  const clearG=G=>{G.children.slice().forEach(o=>{G.remove(o);o.geometry&&o.geometry.dispose();if(o.material){o.material.map&&o.material.map.dispose();o.material.dispose()}})};
+  const area=()=>{let a=0;for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length];a+=p.x*q.z-q.x*p.z}return Math.abs(a)/2};
+  function drawWalls(){
+    clearG(wallG);if(!pts.length)return;const y=pts[0].y+.005;
+    pts.forEach((p,i)=>{const d=new THREE.Mesh(new THREE.CylinderGeometry(i===0&&!closed?.06:.04,i===0&&!closed?.06:.04,.01,20),new THREE.MeshBasicMaterial({color:i===0?'#ffffff':'#ff5a36'}));d.position.set(p.x,y,p.z);wallG.add(d)});
+    const seq=closed?[...pts,pts[0]]:pts;
+    if(seq.length>1){
+      wallG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(seq.map(p=>new THREE.Vector3(p.x,y,p.z))),new THREE.LineBasicMaterial({color:'#ff5a36'})));
+      for(let i=0;i<seq.length-1;i++){const a=seq[i],b=seq[i+1],t=tag(fm(a.distanceTo(b))+' m');t.position.set((a.x+b.x)/2,y+.08,(a.z+b.z)/2);wallG.add(t)}
+      // muro bajo translúcido para ver el perímetro
+      for(let i=0;i<seq.length-1;i++){const a=seq[i],b=seq[i+1],l=a.distanceTo(b);const w=new THREE.Mesh(new THREE.PlaneGeometry(l,.25),new THREE.MeshBasicMaterial({color:'#ff5a36',transparent:true,opacity:.25,side:THREE.DoubleSide,depthWrite:false}));w.position.set((a.x+b.x)/2,y+.125,(a.z+b.z)/2);w.rotation.y=Math.atan2(-(b.z-a.z),b.x-a.x);wallG.add(w)}
+    }
+    if(closed&&pts.length>2){const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p.x,-p.z)));const f=new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#ff5a36',transparent:true,opacity:.12,depthWrite:false}));f.position.y=y;wallG.add(f)}
+  }
+  const chips=()=>{
+    $('xWall').hidden=phase!=='walls';$('xPlace').hidden=phase!=='place';
+    $('xUndo').disabled=!pts.length;$('xClose').disabled=pts.length<3;
+    $('xChips').innerHTML='';
+    [ALL,...XI].forEach(x=>{const b=document.createElement('button');b.textContent=x.name+(x.placed?' ✓':x.out?' (no cabe)':'');if(x===cur)b.className='on';else if(x!==ALL&&!x.placed)b.className='put';b.onclick=()=>{cur=x;mark()};$('xChips').appendChild(b)});
+    const ok=cur!==ALL&&cur.placed;$('xL').disabled=$('xR').disabled=$('xDel').disabled=!ok;
+  };
   const mark=()=>{if(box3){sc.remove(box3);box3.geometry.dispose();box3=null}if(cur!==ALL&&cur.placed){box3=new THREE.BoxHelper(cur.obj,0xff5a36);sc.add(box3)}chips()};
   const yawTo=p=>{const c=new THREE.Vector3();R.xr.getCamera().getWorldPosition(c);return Math.atan2(c.x-p.x,c.z-p.z)};
-  const put=(x,p,yaw)=>{x.obj.position.copy(p);if(!x.placed){x.obj.rotation.y=yaw;sc.add(x.obj);x.placed=true}};
+  const put=(x,p,yaw)=>{x.obj.position.copy(p);x.obj.rotation.y=yaw;if(!x.placed){sc.add(x.obj);x.placed=true}};
+  const unplaceAll=()=>XI.forEach(x=>{if(x.placed){sc.remove(x.obj);x.placed=false}x.out=false});
+  let msg='';
+  function closeRoom(){
+    if(pts.length<3)return;closed=true;drawWalls();prev.visible=false;if(prevTag){prevTag.visible=false}
+    const f=fitInside(pts,P,XI);unplaceAll();XI.forEach(x=>{if(x.pos&&!x.out)put(x,x.pos,x.yaw)});
+    const no=XI.filter(x=>x.out).length;
+    msg=`Salón de ${fm(area())} m². He colocado ${f.ok} muebles${no?`; ${no} no caben`:''}. Toca un mueble para moverlo.`;
+    phase='place';cur=ALL;mark();
+  }
   const ctrl=R.xr.getController(0);sc.add(ctrl);
   const rc=new THREE.Raycaster(),rot=new THREE.Matrix4();
   ctrl.addEventListener('select',()=>{
+    if(phase==='walls'){
+      if(!ret.visible)return;const p=new THREE.Vector3().setFromMatrixPosition(ret.matrix);
+      if(pts.length){p.y=pts[0].y;if(pts.length>=3&&p.distanceTo(pts[0])<.25){closeRoom();return}}
+      pts.push(p);drawWalls();chips();return;
+    }
+    msg='';
     rot.extractRotation(ctrl.matrixWorld);rc.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);rc.ray.direction.set(0,0,-1).applyMatrix4(rot);
     const hit=rc.intersectObjects(XI.filter(x=>x.placed).map(x=>x.obj),true)[0];
     if(hit){let o=hit.object;while(o&&!o.userData.xi)o=o.parent;if(o&&o.userData.xi!==cur){cur=o.userData.xi;mark();return}}
     if(!ret.visible)return;
     const p=new THREE.Vector3().setFromMatrixPosition(ret.matrix),yaw=yawTo(p);
-    if(cur===ALL){const c=Math.cos(yaw),s=Math.sin(yaw);XI.forEach(x=>{const q=new THREE.Vector3(p.x+x.lx*c+x.lz*s,p.y,p.z-x.lx*s+x.lz*c);x.obj.rotation.y=yaw;put(x,q,yaw)})}
-    else put(cur,p,yaw);
+    if(cur===ALL){const c=Math.cos(yaw),s=Math.sin(yaw);XI.forEach(x=>{put(x,new THREE.Vector3(p.x+x.lx*c+x.lz*s,p.y,p.z-x.lx*s+x.lz*c),yaw);x.out=false})}
+    else{put(cur,p,cur.placed?cur.obj.rotation.y:yaw);cur.out=false}
     mark();
   });
   const turn=a=>{if(cur!==ALL&&cur.placed){cur.obj.rotation.y+=a;mark()}};
   $('xL').onclick=()=>turn(Math.PI/12);$('xR').onclick=()=>turn(-Math.PI/12);
   $('xDel').onclick=()=>{if(cur!==ALL&&cur.placed){sc.remove(cur.obj);cur.placed=false;mark()}};
+  $('xUndo').onclick=()=>{pts.pop();drawWalls();chips()};
+  $('xClose').onclick=closeRoom;
+  $('xSkip').onclick=()=>{phase='place';pts=[];closed=false;drawWalls();prev.visible=false;if(prevTag)prevTag.visible=false;mark()};
+  $('xRe').onclick=()=>{unplaceAll();pts=[];closed=false;phase='walls';cur=ALL;msg='';drawWalls();mark()};
   $('xExit').onclick=()=>session.end();
-  session.addEventListener('end',()=>{R.setAnimationLoop(null);try{hts.cancel()}catch(e){}xro.hidden=true;R.dispose();R.domElement.remove()});
+  session.addEventListener('end',()=>{R.setAnimationLoop(null);try{hts.cancel()}catch(e){}xro.hidden=true;clearG(wallG);R.dispose();R.domElement.remove()});
   chips();
   R.setAnimationLoop((t,frame)=>{
     if(frame){const res=frame.getHitTestResults(hts);if(res.length){const pose=res[0].getPose(R.xr.getReferenceSpace());ret.visible=true;ret.matrix.fromArray(pose.transform.matrix)}else ret.visible=false}
     if(box3)box3.update();
-    $('xHint').textContent=!ret.visible?'Mueve el móvil despacio apuntando al suelo hasta que aparezca el círculo blanco.':cur===ALL?'Toca la pantalla para poner todos los muebles en el círculo. Luego toca un mueble para moverlo, o elígelo abajo.':cur.placed?`Toca la pantalla para mover «${cur.name}» al círculo. Gíralo o quítalo con los botones.`:`Toca la pantalla para poner «${cur.name}» en el círculo.`;
+    let h;
+    if(phase==='walls'){
+      const rp=new THREE.Vector3().setFromMatrixPosition(ret.matrix);
+      if(ret.visible&&pts.length){const a=pts[pts.length-1],q=new THREE.Vector3(rp.x,a.y,rp.z),near=pts.length>=3&&q.distanceTo(pts[0])<.25,e=near?pts[0]:q;
+        prev.geometry.setFromPoints([new THREE.Vector3(a.x,a.y+.005,a.z),new THREE.Vector3(e.x,a.y+.005,e.z)]);prev.visible=true;
+        const l=Math.round(a.distanceTo(e)*100)/100;if(l!==prevLen){prevLen=l;if(prevTag){sc.remove(prevTag);prevTag.material.map.dispose();prevTag.material.dispose()}prevTag=tag(fm(l)+' m');sc.add(prevTag)}
+        prevTag.visible=true;prevTag.position.set((a.x+e.x)/2,a.y+.08,(a.z+e.z)/2);
+        h=near?'Toca para cerrar el salón aquí.':`Esquina ${pts.length+1}: apunta el círculo a la siguiente esquina del suelo y toca la pantalla.`;
+      }else{prev.visible=false;if(prevTag)prevTag.visible=false;
+        h=!ret.visible?'Mueve el móvil despacio apuntando al suelo hasta que aparezca el círculo blanco.':'Paso 1: marca tu salón. Pon el círculo en una esquina del suelo y toca la pantalla.'}
+    }else{
+      h=msg||(!ret.visible?'Apunta al suelo para ver el círculo.':cur===ALL?'Toca un mueble para elegirlo, o toca el suelo para poner todos juntos en el círculo.':cur.placed?`Toca la pantalla para mover «${cur.name}» al círculo. Gíralo o quítalo con los botones.`:`Toca la pantalla para poner «${cur.name}» en el círculo.`);
+    }
+    $('xHint').textContent=h;
     R.render(sc,cam);
   });
 }
@@ -195,7 +279,7 @@ $('xrBtn').addEventListener('click',()=>{if(DESIGN)startXR()});
   (async()=>{let x='no disponible';try{if(navigator.xr)x=await navigator.xr.isSessionSupported('immersive-ar')?'sí':'no'}catch(e){x='error'}
     const ua=navigator.userAgent,br=/SamsungBrowser/.test(ua)?'Samsung Internet':/FBAN|FBAV|Instagram|WhatsApp|wv\)/.test(ua)?'navegador interno de una app':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'otro';
     if(x==='sí'){$('xrBtn').hidden=false;$('xrNote').hidden=false}
-    $('diag').textContent=`Versión 4 · Navegador: ${br} · Realidad aumentada (WebXR): ${x}`})();
+    $('diag').textContent=`Versión 5 · Navegador: ${br} · Realidad aumentada (WebXR): ${x}`})();
   const m=location.hash.match(/[#&]d=([^&]+)/);
   if(!window.THREE||!THREE.GLTFExporter){say('No se pudieron cargar las librerías. Revisa la conexión y recarga.');return}
   let D,demo=!m;
