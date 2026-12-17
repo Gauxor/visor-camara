@@ -106,10 +106,12 @@ function build(D){
 }
 (async()=>{
   const m=location.hash.match(/[#&]d=([^&]+)/);
-  if(!m){$('name').textContent='Sin diseño';say('Abre este visor desde el botón «Ver con la cámara» de la app de diseño, o escaneando su código QR.');$('arb').hidden=true;return}
   if(!window.THREE||!THREE.GLTFExporter){say('No se pudieron cargar las librerías. Revisa la conexión y recarga.');return}
-  let D;try{D=await decode(m[1])}catch(e){say('El enlace del diseño está incompleto o dañado. Vuelve a generarlo.');return}
+  let D,demo=!m;
+  if(demo)D={n:'Salón de ejemplo',W:2,D:1.4,s:'nordico',i:[['alfombra',0,0,2,1.4,.01,'',''],['sofa',-.1,1.7,2.2,.9,.85,'','y1'],['mesa',.45,.4,1.1,.6,.4,'',''],['planta',2.3,1.9,.45,.45,1.1,'',''],['lampara',-.6,1.95,.35,.35,1.6,'','']]};
+  else{try{D=await decode(m[1])}catch(e){say('El enlace del diseño está incompleto o dañado. Vuelve a generarlo.');return}}
   $('name').textContent=(String(D.n||'Tu diseño').slice(0,60))+' · '+((D.i||[]).length)+' muebles';
+  if(demo)say('Es un diseño de ejemplo para probar la cámara. Para ver el tuyo, abre este visor desde «Ver con la cámara» en la app de diseño.');
   const root=build(D),sc=new THREE.Scene();sc.add(root);
   new THREE.GLTFExporter().parse(sc,res=>{
     mv.src=URL.createObjectURL(new Blob([res],{type:'model/gltf-binary'}));
